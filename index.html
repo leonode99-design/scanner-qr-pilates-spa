@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Escáner QR externo - Pilates & Spa Premium</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    :root{--sage:#8AA79B;--sage2:#58736A;--cream:#F6F1E8;--ink:#1F2A2E;--muted:#66777D;--line:#E6ECE9;--danger:#A44747}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink);background:linear-gradient(135deg,#FAFCFA,#F2EBDD);min-height:100vh;padding:18px}
+    .wrap{max-width:760px;margin:0 auto}
+    .card{background:rgba(255,255,255,.88);border:1px solid #fff;border-radius:28px;box-shadow:0 22px 55px rgba(31,42,46,.12);padding:22px;margin-bottom:14px}
+    h1{margin:0 0 8px;font-size:28px;letter-spacing:-.04em}
+    p{color:var(--muted);line-height:1.5}
+    button,input{font:inherit}
+    button{border:0;border-radius:16px;padding:12px 15px;font-weight:850;cursor:pointer}
+    .btn{background:linear-gradient(135deg,var(--sage),var(--sage2));color:#fff}
+    .btn.secondary{background:#fff;color:var(--sage2);border:1px solid var(--line)}
+    input{width:100%;border:1px solid var(--line);border-radius:16px;background:#fff;padding:12px 13px;outline:none}
+    label{display:block;font-size:12px;color:var(--muted);font-weight:900;margin-bottom:6px}
+    #reader{width:100%;min-height:320px;border-radius:20px;overflow:hidden;background:#fff;border:1px solid var(--line)}
+    .status{margin-top:12px;padding:12px;border-radius:16px;background:#F6FAF8;border:1px solid var(--line);color:var(--muted)}
+    .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+    .danger{background:var(--danger);color:#fff}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Escáner QR</h1>
+      <p>Escanea el QR del cliente. Al detectarlo, regresarás automáticamente al sistema para registrar la visita.</p>
+      <label>URL de la Web App /exec</label>
+      <input id="appUrl" placeholder="Pega aquí la URL /exec de tu sistema">
+      <div class="actions">
+        <button class="btn" onclick="startScanner()">Iniciar cámara</button>
+        <button class="btn secondary" onclick="stopScanner()">Detener</button>
+        <button class="btn secondary" onclick="saveAppUrl()">Guardar URL</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div id="reader"></div>
+      <div id="status" class="status">Listo para iniciar cámara.</div>
+    </div>
+
+    <div class="card">
+      <label>Entrada manual</label>
+      <input id="manualCode" placeholder="QR-XXXXXXX">
+      <div class="actions">
+        <button class="btn secondary" onclick="sendManual()">Enviar código al sistema</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+let scanner = null;
+let running = false;
+
+function getParam(name){
+  const url = new URL(window.location.href);
+  return url.searchParams.get(name) || "";
+}
+
+function init(){
+  const fromParam = getParam("app");
+  const saved = localStorage.getItem("ps_app_url") || "";
+  const app = fromParam || saved;
+  document.getElementById("appUrl").value = app;
+  if(fromParam) localStorage.setItem("ps_app_url", fromParam);
+}
+
+function saveAppUrl(){
+  const app = document.getElementById("appUrl").value.trim();
+  if(!app){ setStatus("Pega la URL /exec del sistema.", true); return; }
+  localStorage.setItem("ps_app_url", app);
+  setStatus("URL guardada.");
+}
+
+function startScanner(){
+  const app = document.getElementById("appUrl").value.trim();
+  if(!app){ setStatus("Primero pega o guarda la URL /exec del sistema.", true); return; }
+  localStorage.setItem("ps_app_url", app);
+
+  if(typeof Html5Qrcode === "undefined"){
+    setStatus("No se pudo cargar la librería QR. Revisa conexión a internet.", true);
+    return;
+  }
+
+  if(running){ setStatus("Cámara activa."); return; }
+
+  scanner = new Html5Qrcode("reader");
+  setStatus("Solicitando permiso de cámara...");
+
+  scanner.start(
+    { facingMode: "environment" },
+    { fps: 10, qrbox: { width: 250, height: 250 }, aspectRatio: 1.333 },
+    decodedText => {
+      const code = String(decodedText || "").trim();
+      if(!code) return;
+      setStatus("QR detectado: " + code + ". Regresando al sistema...");
+      stopScanner(() => redirectToApp(code));
+    },
+    error => {}
+  ).then(() => {
+    running = true;
+    setStatus("Cámara activa. Apunta al QR del cliente.");
+  }).catch(err => {
+    setStatus("No se pudo iniciar la cámara: " + (err && err.message ? err.message : err), true);
+  });
+}
+
+function stopScanner(cb){
+  if(scanner && running){
+    scanner.stop().then(() => {
+      scanner.clear();
+      scanner = null;
+      running = false;
+      setStatus("Cámara detenida.");
+      if(cb) cb();
+    }).catch(() => {
+      scanner = null;
+      running = false;
+      if(cb) cb();
+    });
+  } else {
+    if(cb) cb();
+  }
+}
+
+function sendManual(){
+  const code = document.getElementById("manualCode").value.trim();
+  if(!code){ setStatus("Escribe un código.", true); return; }
+  redirectToApp(code);
+}
+
+function redirectToApp(code){
+  let app = document.getElementById("appUrl").value.trim() || localStorage.getItem("ps_app_url") || "";
+  if(!app){ setStatus("Falta URL del sistema.", true); return; }
+  localStorage.setItem("ps_app_url", app);
+  app += (app.indexOf("?") >= 0 ? "&" : "?") + "qr=" + encodeURIComponent(code);
+  window.location.href = app;
+}
+
+function setStatus(msg, bad){
+  const el = document.getElementById("status");
+  el.textContent = msg;
+  el.style.background = bad ? "#F8EAEA" : "#F6FAF8";
+  el.style.color = bad ? "#A44747" : "#66777D";
+}
+
+window.onload = init;
+</script>
+</body>
+</html>
